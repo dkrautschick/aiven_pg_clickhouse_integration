@@ -1,0 +1,6 @@
+# cp terraform.tfvars.example terraform.tfvars   (git-ignored)
+project_name = "my-aiven-project"
+cloud_name   = "google-europe-west1"
+
+# Path 4 (a third service, Business plan): run scripts/02_seed.sh once, then set this to true and apply again.
+with_kafka = false

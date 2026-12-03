@@ -1,0 +1,23 @@
+{
+  "name": "beer-cdc",
+  "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+  "plugin.name": "pgoutput",
+  "database.hostname": "FILLED_AT_RUN_TIME",
+  "database.port": "FILLED_AT_RUN_TIME",
+  "database.user": "FILLED_AT_RUN_TIME",
+  "database.password": "FILLED_AT_RUN_TIME",
+  "database.dbname": "defaultdb",
+  "database.sslmode": "require",
+  "topic.prefix": "cdc",
+  "table.include.list": "public.beer_sales",
+  "slot.name": "debezium_beer",
+  "publication.name": "dbz_beer",
+  "publication.autocreate.mode": "filtered",
+  "snapshot.mode": "initial",
+  "decimal.handling.mode": "string",
+  "tombstones.on.delete": "false",
+  "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "key.converter.schemas.enable": "false",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "false"
+}

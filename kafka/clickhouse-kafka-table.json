@@ -1,0 +1,12 @@
+{
+  "tables": [
+    {
+      "name": "beer_cdc_queue",
+      "columns": [{ "name": "payload", "type": "String" }],
+      "topics": [{ "name": "cdc.public.beer_sales" }],
+      "data_format": "JSONAsString",
+      "group_name": "clickhouse-beer",
+      "auto_offset_reset": "earliest"
+    }
+  ]
+}
