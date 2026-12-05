@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The tour: everything that needs only the two services, in talk order.
-#   scripts/run_all.sh            provision (if needed), seed, path 1, path 2 three ways, path 3, the race
+# The tour: everything that needs only the two services, in webinar order.
+#   scripts/run_all.sh            provision (if needed), seed, path 1, path 2 (integration, managed credentials, by hand), path 3, the race
 #   scripts/run_all.sh --demo     demo mode: every statement and every avn command is shown BEFORE it runs and waits for a key
 #                                 ([Enter] run, [c] stop pausing, [q] quit); also waits before each script.
-#                                 The same works for a single script: DEMO=yes scripts/22_path2_integration_database.sh
+#                                 The same works for a single script: DEMO=yes scripts/20_path2_integration_database.sh
 #                                 (DEMO=full also shows the one-value queries behind the checks)
 #   WITH_KAFKA=yes scripts/run_all.sh   adds path 4 (a third service: Aiven for Apache Kafka with Kafka Connect, Business plan)
 #   PROVISION=no scripts/run_all.sh     skips 01_provision.sh (the services already exist, e.g. from terraform apply)
@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tty_ok() { if { : </dev/tty; } 2>/dev/null; then echo yes; else echo no; fi; }
 steps=()
 [[ "${PROVISION:-yes}" == "yes" ]] && steps+=(01_provision)
-steps+=(02_seed 10_path1_csv 20_path2_manual_federation 21_path2_managed_credentials 22_path2_integration_database 30_path3_refreshable_mv)
+steps+=(02_seed 10_path1_csv 20_path2_integration_database 21_path2_managed_credentials 22_path2_manual_federation 30_path3_refreshable_mv)
 [[ "${WITH_KAFKA:-no}" == "yes" ]] && steps+=(40_path4_kafka_cdc)
 steps+=(60_race)
 for s in "${steps[@]}"; do

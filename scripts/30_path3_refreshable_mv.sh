@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Path 3: a refreshable materialized view. ClickHouse pulls from PostgreSQL on its own schedule into a local,
-# replicated MergeTree copy. The source is the integration database of path 2 (scripts/22_...), so no credentials here either.
+# replicated MergeTree copy. The source is the integration database of path 2 (scripts/20_...), so no credentials here either.
 # Double-checks: after the first refresh both sides have the same row count and the same sum(liters);
 # rows added in PostgreSQL arrive with the next refresh (we trigger it, you can also just wait 30 seconds).
 source "$(dirname "${BASH_SOURCE[0]}")/00_lib.sh"
 aiven_connect
 ch_db_exists "$INTEGRATION_DB" \
-  || die "Integration database $INTEGRATION_DB not found: run scripts/22_path2_integration_database.sh first."
+  || die "Integration database $INTEGRATION_DB not found: run scripts/20_path2_integration_database.sh first."
 
 log "Path 3: a local copy and the refreshable view that fills it"
 chq "DROP VIEW IF EXISTS ${CH_DB}.p3_refresh SYNC; DROP TABLE IF EXISTS ${CH_DB}.p3_copy SYNC"

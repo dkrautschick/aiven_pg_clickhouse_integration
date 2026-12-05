@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Path 1: the caveman way, between two managed services. COPY out of Aiven for PostgreSQL, INSERT into Aiven for ClickHouse,
-# and watch the copy go stale. Nothing Aiven-specific here: it is psql and clickhouse-client over TLS.
+# and watch the copy go stale. Host, port and password of both ends come from the platform at run time; TLS is always on.
 # Double-checks: row counts equal right after the load, difference equals the rows added afterwards (stale on purpose).
 source "$(dirname "${BASH_SOURCE[0]}")/00_lib.sh"
 aiven_connect
