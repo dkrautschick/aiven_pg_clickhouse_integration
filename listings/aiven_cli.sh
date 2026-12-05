@@ -14,19 +14,21 @@ psql "$(avn service get beer-pg --format '{service_uri}')"
 # ClickHouse: native protocol over TLS; host, user, password and the port of the component "clickhouse" are in the service JSON
 avn service get beer-clickhouse --json | jq '.service_uri_params, [.components[] | select(.component == "clickhouse")]'
 clickhouse client --host <HOST> --port <NATIVE_TLS_PORT> --user avnadmin --password '<PASSWORD>' --secure
+#   No client installed? The query editor in the Aiven Console works too, or the container from the Aiven docs:
+#   docker run -it --rm clickhouse/clickhouse-server clickhouse-client --host <HOST> --port <NATIVE_TLS_PORT> --user avnadmin --password '<PASSWORD>' --secure
 #   Newer clients may print "Unknown settings: allow_non_default_profile, skipping": Aiven adds a server setting of its own. Harmless.
 
-# --- path 2, manual: nothing to do on the platform, see sql/20_... and sql/21_... ----------------
-
-# --- path 2, managed credentials: named collection service_beer-pg ------------------------------
-avn service integration-create -t clickhouse_credentials -s beer-pg -d beer-clickhouse
-#   SELECT count() FROM postgresql(`service_beer-pg`, database = 'defaultdb', table = 'beer_sales', schema = 'public');
-
-# --- path 2, managed database: database service_beer-pg_defaultdb_public ------------------------
+# --- path 2, the Aiven way: database service_beer-pg_defaultdb_public ---------------------------
 avn service integration-create -t clickhouse_postgresql -s beer-pg -d beer-clickhouse \
   --user-config-json '{"databases":[{"database":"defaultdb","schema":"public"}]}'
 avn service integration-list beer-clickhouse
 #   Dashes in the name need backticks:  SELECT count() FROM `service_beer-pg_defaultdb_public`.beer_sales;
+
+# --- path 2 with managed credentials: named collection service_beer-pg --------------------------
+avn service integration-create -t clickhouse_credentials -s beer-pg -d beer-clickhouse
+#   SELECT count() FROM postgresql(`service_beer-pg`, database = 'defaultdb', table = 'beer_sales', schema = 'public');
+
+# --- path 2 by hand: nothing to do on the platform, see sql/23_... and sql/24_... ---------------
 
 # --- path 4: Kafka + Kafka Connect, topic, Debezium connector, clickhouse_kafka integration -----
 avn service create beer-kafka -t kafka --plan business-4 --cloud <AVN_CLOUD> -c kafka_connect=true

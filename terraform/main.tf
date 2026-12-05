@@ -17,7 +17,7 @@ resource "aiven_clickhouse" "sidekick" {
 }
 
 # Managed credentials: ClickHouse gets a named collection service_<pg service>.
-# Use it where open source ClickHouse wants host, port, user and password:
+# Use it wherever postgresql() or ENGINE = PostgreSQL would want host, port, user and password:
 #   SELECT ... FROM postgresql(`service_beer-pg`, database = 'defaultdb', table = 'beer_sales', schema = 'public')
 resource "aiven_service_integration" "pg_credentials" {
   project                  = var.project_name
