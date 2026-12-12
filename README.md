@@ -5,8 +5,9 @@ Companion repository for the Aiven webinar *"Stop Torturing PostgreSQL: Why Your
 
 Aiven for PostgreSQL stays the source of truth. Aiven for ClickHouse takes the analytical scans that make the elephant sweat. The
 open question is how the data gets from A to B, and on Aiven the answer is mostly **an integration**: one command, one click in the
-Aiven Console or one Terraform resource, and the platform does the wiring. This repository shows every path of the webinar on the
-Aiven platform, with Aiven for Apache Kafka for real streaming. There is no Docker and no server to install; the only things on
+Aiven Console or one Terraform resource, and the platform does the wiring. That goes all the way up to **native CDC**: one
+integration replicates PostgreSQL tables into ClickHouse straight from the WAL, with no Kafka and no Debezium to run. This
+repository shows every path of the webinar on the Aiven platform. There is no Docker and no server to install; the only things on
 your laptop are clients.
 
 The demo table is `beer_sales` (who sold how many liters of which beer where), because every example database should contain at
@@ -22,15 +23,60 @@ least one Trappist.
 | 2. Federation **by hand** | plain SQL on Aiven for ClickHouse | the SQL, including host, port, a role of your own and its password | runs both services | `22_path2_manual_federation.sh` |
 | 3. Refreshable materialized view | a local, replicated copy fed from the integration database | `CREATE MATERIALIZED VIEW ... REFRESH EVERY ...` | replicates the copy across the nodes of the service | `30_path3_refreshable_mv.sh` |
 | 4. Kafka CDC | Aiven for Apache Kafka with Kafka Connect, Debezium connector, integration `clickhouse_kafka` | the connector config and one materialized view | runs Kafka, Kafka Connect and Debezium, creates the Kafka table in ClickHouse | `40_path4_kafka_cdc.sh` (opt-in) |
-| Outlook | native CDC, integration `postgresql_clickhouse_cdc` | one API call | everything, about 10 seconds behind | [`listings/50_native_cdc_api.sh`](listings/50_native_cdc_api.sh) (limited availability, listing only) |
+| 5. **Native CDC**, the lazy way | integration `postgresql_clickhouse_cdc` (limited availability) | pick the tables: one `avn` command, one click or one API call | the initial copy, then every change from the WAL about 10 seconds later; a table and a view with the current state per source table | `50_path5_native_cdc.sh` |
 
 Around the paths: `01_provision.sh` (two services), `02_seed.sh` (table, read-only role, rows), `60_race.sh` (the same SELECTs
 against both services, in milliseconds), `99_cleanup.sh`.
 
+## Native CDC on Aiven: the pipeline as one integration
+
+Path 4 is real streaming, and it is three services, a connector config and a materialized view. Path 5 is the same idea with
+nothing to assemble: Aiven reads the PostgreSQL WAL and writes to ClickHouse itself.
+
+```bash
+scripts/50_path5_native_cdc.sh       # or, by hand:
+avn service integration-create -t postgresql_clickhouse_cdc -s beer-pg -d beer-clickhouse \
+  --user-config-json '{"pipelines":[{"source_database":"defaultdb","destination_database":"beer_cdc","tables":[{"schema":"public","table":"beer_sales"}]}]}'
+```
+
+In the Aiven Console it is PostgreSQL service > Integrations > **Replicate to ClickHouse (CDC)**; the raw API call is in
+[`listings/50_native_cdc_api.sh`](listings/50_native_cdc_api.sh). What appears in ClickHouse, without a line of DDL:
+
+```sql
+SHOW TABLES FROM beer_cdc;
+--   public_beer__sales            every version of every row (ReplicatedReplacingMergeTree, sorted by the primary key)
+--   public_beer__sales__current   a view: one row per primary key, deleted rows hidden
+
+SELECT country, round(sum(liters)) AS liters FROM beer_cdc.public_beer__sales__current GROUP BY country ORDER BY liters DESC;
+```
+
+| | Path 2: integration database | Path 4: Kafka CDC | Path 5: native CDC |
+|---|---|---|---|
+| Where the data is when you query | in PostgreSQL, fetched per query | in ClickHouse | in ClickHouse |
+| Behind PostgreSQL by | nothing, it is live | less than a second | about 10 seconds (changes are written in batches) |
+| Services | two | three (Kafka with Kafka Connect) | two |
+| You write | nothing | a connector config, a target table, a materialized view | nothing |
+| Updates and deletes | seen live | your `ReplacingMergeTree` and your `FINAL` | the `__current` view does it |
+| Use it when | you explore, or join small tables | other consumers need the events too, or you need sub-second | you want the tables in ClickHouse and nothing to operate |
+
+What to know before you rely on it, all from the
+[documentation](https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc):
+
+- **Limited availability.** The project needs CDC access from the Aiven account team. `avn service integration-types-list | grep cdc`
+  tells you whether it has. The script skips itself with a notice when it has not (`NATIVE_CDC=auto`, the default); `NATIVE_CDC=yes`
+  tries anyway, `NATIVE_CDC=no` skips.
+- Aiven for PostgreSQL to Aiven for ClickHouse in the same project, ClickHouse on a Startup plan or higher, a primary key on
+  every table, 1 to 400 tables per integration, one CDC integration per pair of services.
+- Table names: `<schema>_<table>`, and every underscore inside a name is doubled (`public.beer_sales` becomes `public_beer__sales`).
+  The base table carries `_etl_version` and `_etl_deleted`; read the `__current` view.
+- No column selection, no own sorting key, no pause: replication stops when the integration is removed. A stalled pipeline keeps
+  WAL on PostgreSQL, so watch "WAL held" in the Replications view of the console.
+- Adding or dropping a column follows automatically; renaming a column or changing a type stops that table until it is resynchronized.
+
 ## Federation on Aiven: one integration, or as much control as you want
 
-This is the heart of the demo: the same live read of Aiven for PostgreSQL from Aiven for ClickHouse, three times. Start at the
-top; go down a level only when you need what that level adds.
+The same live read of Aiven for PostgreSQL from Aiven for ClickHouse, three times. Start at the top; go down a level only when
+you need what that level adds.
 
 ```sql
 -- 1. managed database: the integration clickhouse_postgresql keeps a whole database (sql/20_...)
@@ -54,7 +100,7 @@ SELECT count() FROM postgresql('beer-pg-myproject.aivencloud.com:12345', 'defaul
 | Reach for it when | you want to explore, join, or feed path 3: the default | you want one table, fewer columns or another name, and still no secret in SQL | you want a role of your own, or want to see what the integrations do underneath |
 
 All three are live and none of them copies data: every query is a round trip to PostgreSQL. That is path 2 in every flavor, great
-for exploration and joins against small tables, rough at scale. Path 3 adds the local copy.
+for exploration and joins against small tables, rough at scale. Paths 3 and 5 add the local copy.
 
 ## Prerequisites
 
@@ -65,6 +111,7 @@ for exploration and joins against small tables, rough at scale. Path 3 adds the 
   [Connect to Aiven for ClickHouse with clickhouse-client](https://aiven.io/docs/products/clickhouse/howto/connect-with-clickhouse-cli).
   The scripts call whatever `CH_CLIENT` in `.env` says: `clickhouse client` (the default), `clickhouse-client`, or the container
   from the Aiven documentation, `CH_CLIENT="docker run -i --rm clickhouse/clickhouse-server clickhouse-client"`.
+- For path 5: CDC access for the project (limited availability, see above).
 - Optional: Terraform 1.3 or newer for [`terraform/`](terraform).
 
 For a first look without any client: the query editor in the Aiven Console (on the ClickHouse service) runs the statements of
@@ -85,6 +132,7 @@ scripts/20_path2_integration_database.sh   # path 2, the Aiven way: one integrat
 scripts/21_path2_managed_credentials.sh    # path 2 with your own tables and a named collection that Aiven maintains
 scripts/22_path2_manual_federation.sh      # path 2 by hand: table function and table engine, credentials in SQL
 scripts/30_path3_refreshable_mv.sh   # path 3: a local copy that refreshes itself
+scripts/50_path5_native_cdc.sh       # path 5: native CDC, one integration, changes arrive about 10 seconds later
 scripts/60_race.sh                   # the same SELECTs, PostgreSQL versus ClickHouse
 
 scripts/run_all.sh                   # everything above in one go; WITH_KAFKA=yes adds path 4
@@ -101,7 +149,7 @@ The one exception is the password of the read-only role for the federation by ha
 
 ```bash
 scripts/run_all.sh --demo                           # every statement and avn command is printed BEFORE it runs, and waits for a key
-DEMO=yes scripts/20_path2_integration_database.sh   # the same for a single script
+DEMO=yes scripts/50_path5_native_cdc.sh             # the same for a single script
 DEMO=full scripts/run_all.sh --demo                 # ... and also the one-value queries behind the checks
 ```
 
@@ -124,13 +172,6 @@ the integration `clickhouse_kafka` turns the topic into the table `` `service_be
 [`sql/40_ch_p4_cdc_target.sql`](sql/40_ch_p4_cdc_target.sql) parses the Debezium envelope into a
 `ReplacingMergeTree(_version, _is_deleted)` table with `_version = source.lsn`. The view `beer.p4_current` is what an application reads.
 
-### Native CDC: the outlook
-
-Aiven also replicates PostgreSQL to ClickHouse straight from the WAL, with no Kafka and no Debezium (integration type
-`postgresql_clickhouse_cdc`). It is in **limited availability**: a project needs CDC access from the Aiven account team. The API
-call and the naming rules of the target tables are in [`listings/50_native_cdc_api.sh`](listings/50_native_cdc_api.sh); no script
-runs it. Documentation: [Replicate PostgreSQL data to ClickHouse with CDC](https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc).
-
 ### The same as code
 
 ```bash
@@ -143,7 +184,8 @@ cd .. && PROVISION=no scripts/run_all.sh
 `main.tf` holds the two services and the two PostgreSQL integrations. `kafka.tf` (with `with_kafka = true`) adds Kafka with Kafka
 Connect, the topic, the Debezium connector and the `clickhouse_kafka` integration; seed the table first, because the connector
 needs it. The scripts find services and integrations by name, so Terraform and scripts work on the same objects. Do not mix the
-clean-ups: what `terraform apply` created, `terraform destroy` removes.
+clean-ups: what `terraform apply` created, `terraform destroy` removes. Native CDC is not in the Terraform files: its
+documentation covers the console and the API, so the script creates it.
 
 ## What Aiven does for you, and what that means for your SQL
 
@@ -159,6 +201,8 @@ clean-ups: what `terraform apply` created, `terraform destroy` removes.
 - **The Kafka table comes from an integration.** `clickhouse_kafka` creates and maintains it, brokers and credentials included
   ([supported table engines](https://aiven.io/docs/products/clickhouse/reference/supported-table-engines)); `ENGINE = Kafka` is not
   written in SQL. The materialized view on top of it is yours.
+- **Native CDC needs no SQL at all.** `postgresql_clickhouse_cdc` creates the publication and the replication slot in PostgreSQL,
+  the tables and the `__current` views in ClickHouse, and keeps them in step.
 - **`postgresql()` and `ENGINE = PostgreSQL` work in SQL**
   ([supported table functions](https://aiven.io/docs/products/clickhouse/reference/supported-table-functions)), with a named
   collection from `clickhouse_credentials` or with your own credentials.
@@ -180,8 +224,9 @@ clean-ups: what `terraform apply` created, `terraform destroy` removes.
 | `22_path2_manual_federation.sh` | a row inserted in PostgreSQL is visible through the PostgreSQL engine immediately |
 | `30_path3_refreshable_mv.sh` | row count and sum of liters equal after the first and after the next refresh |
 | `40_path4_kafka_cdc.sh` | connector task `RUNNING`, slot present, snapshot complete, INSERT / UPDATE / DELETE each show up in the current view |
+| `50_path5_native_cdc.sh` | the project offers the integration type, primary key present, initial copy complete (rows and sum of liters), INSERT / UPDATE / DELETE each show up in the `__current` view |
 | `60_race.sh` | identical row counts and sums before the race |
-| `99_cleanup.sh` | warns about an inactive replication slot left behind |
+| `99_cleanup.sh` | warns about replication slots left behind (Debezium and native CDC); refuses to drop a table that native CDC still replicates |
 
 ## Test status, honestly
 
@@ -190,21 +235,31 @@ CLI (aiven-client 4.19.0), the Terraform provider documentation (`aiven_service_
 repository of the conference talk (see the last section), whose ClickHouse SQL for paths 1 to 3 and for the CDC transform of
 path 4 has run against a real ClickHouse.
 
-What was run: `shellcheck` is clean, and `run_all.sh` passed with and without `WITH_KAFKA=yes`, back to back on the same data,
+What was run: `shellcheck` is clean, and `run_all.sh` passed with and without `WITH_KAFKA=yes`, with and without CDC access,
 as did `99_cleanup.sh` with every option, against a local PostgreSQL 16 with TLS and stand-ins for the Aiven CLI and the
 ClickHouse client. That covers the argument handling, the JSON parsing, the SQL templating, the PostgreSQL side and the logic of
 the checks. It does not cover the ClickHouse SQL on Aiven, the timing of the integrations, the container form of `CH_CLIENT`, or
 the Terraform configuration (not run through `terraform validate`).
 
-Most likely to need a second look on the first real run: the syntax of the named collection in `ENGINE = PostgreSQL(...)`
-(`sql/22_...`), a refreshable materialized view reading from the integration database (`sql/30_...`), the plan names (they differ
-between projects: `avn service plans -t clickhouse`), and how long an integration needs before its objects appear. Issues welcome.
+Most likely to need a second look on the first real run:
+
+- **Path 5, native CDC.** The documentation shows the console and the API; the script creates the integration with
+  `avn service integration-create`, which posts to the same endpoint. It creates the destination database first, because the
+  console asks you to select one. The names of the table, the view, the extra columns, the slot and the publication are taken
+  from the documentation.
+- The syntax of the named collection in `ENGINE = PostgreSQL(...)` (`sql/22_...`).
+- A refreshable materialized view reading from the integration database (`sql/30_...`).
+- The plan names (they differ between projects: `avn service plans -t clickhouse`), and how long an integration needs before its
+  objects appear.
+
+Issues welcome.
 
 ## Cost
 
 Three services at most, all billed by the hour while they run: PostgreSQL `startup-4`, ClickHouse `startup-v2-16` and, for path 4
-only, Kafka `business-4`. `avn service plans -t <type> --cloud <cloud> --monthly` shows the prices for your project. An afternoon
-with the two databases is a few euros; `TERMINATE=yes scripts/99_cleanup.sh` (or `terraform destroy`) ends it.
+only, Kafka `business-4`. Native CDC runs inside the ClickHouse service and shares its CPU and memory.
+`avn service plans -t <type> --cloud <cloud> --monthly` shows the prices for your project. An afternoon with the two databases is
+a few euros; `TERMINATE=yes scripts/99_cleanup.sh` (or `terraform destroy`) ends it.
 
 ## Layout
 
@@ -212,7 +267,7 @@ with the two databases is a few euros; `TERMINATE=yes scripts/99_cleanup.sh` (or
 scripts/     numbered bash scripts, all source scripts/00_lib.sh; run_all.sh for the tour, 99_cleanup.sh to undo
 sql/         templates with ${VAR} placeholders, filled at run time by the scripts (envsubst)
 kafka/       path 4: the Debezium connector config and the table config of the clickhouse_kafka integration
-listings/    aiven_cli.sh: every platform command to copy and paste; 50_native_cdc_api.sh: the native CDC call
+listings/    aiven_cli.sh: every platform command to copy and paste; 50_native_cdc_api.sh: native CDC as the raw API call
 terraform/   the services and integrations as code (main.tf), path 4 as an option (kafka.tf)
 docs/        demo_flow.md: run sheet for showing this live
 ```
@@ -223,7 +278,7 @@ PostgreSQL, ClickHouse, Apache Kafka and Debezium are open source, and so is the
 `ENGINE = PostgreSQL`, the refreshable materialized view and the CDC transform also run on servers you operate yourself. What you
 add in that case is what the integrations do here: the credentials or the named collection, a
 `CREATE DATABASE ... ENGINE = PostgreSQL`, the `ENGINE = Kafka` table, Kafka Connect with Debezium, and TLS, replication, upgrades
-and backups for all of it.
+and backups for all of it. Path 5 has no counterpart there: it is a service of the platform.
 
 The repository of the conference talk, [pg_clickhouse_integration](https://github.com/dkrautschick/pg_clickhouse_integration),
 does exactly that on Docker or a local installation. It also covers what needs a PostgreSQL you run yourself, such as the
