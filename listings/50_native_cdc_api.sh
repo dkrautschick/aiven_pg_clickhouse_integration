@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Native CDC: Aiven for PostgreSQL -> Aiven for ClickHouse straight from the WAL, no Kafka, no Debezium, nothing to operate.
-# LIMITED AVAILABILITY: your Aiven project needs CDC access (ask your account team). Not run by run_all.sh, and not tested here.
+# Native CDC as the raw API call, the form the Aiven documentation shows. scripts/50_path5_native_cdc.sh does the same
+# through the Aiven CLI (avn service integration-create calls this endpoint) and adds the checks.
+# LIMITED AVAILABILITY: your Aiven project needs CDC access (ask your account team).
 # Docs: https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc
 # Needs: both services in the same project, ClickHouse on a Startup plan or higher, a primary key on every table.
 # Placeholders: <AVN_PROJECT>, <API_TOKEN>; service and database names as in .env.example.

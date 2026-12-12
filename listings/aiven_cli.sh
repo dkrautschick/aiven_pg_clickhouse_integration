@@ -41,6 +41,14 @@ avn service integration-create -t clickhouse_kafka -s beer-kafka -d beer-clickho
   --user-config-json @kafka/clickhouse-kafka-table.json
 #   SELECT count() FROM beer.p4_current;   -- after sql/40_ch_p4_cdc_target.sql
 
+# --- path 5, native CDC (limited availability): one integration, straight from the WAL ----------
+avn service integration-types-list | grep postgresql_clickhouse_cdc     # does my project have CDC access?
+#   CREATE DATABASE IF NOT EXISTS beer_cdc;   -- in ClickHouse: the destination database
+avn service integration-create -t postgresql_clickhouse_cdc -s beer-pg -d beer-clickhouse \
+  --user-config-json '{"pipelines":[{"source_database":"defaultdb","destination_database":"beer_cdc","tables":[{"schema":"public","table":"beer_sales"}]}]}'
+#   Console: PostgreSQL service > Integrations > Replicate to ClickHouse (CDC). The raw API call: listings/50_native_cdc_api.sh
+#   SELECT count() FROM beer_cdc.public_beer__sales__current;   -- the current state, about 10 seconds behind
+
 # --- the same as code ------------------------------------------------------------------------
 #   cd terraform && cp terraform.tfvars.example terraform.tfvars && terraform init && terraform apply
 
