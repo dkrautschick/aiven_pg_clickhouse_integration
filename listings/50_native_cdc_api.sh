@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Native CDC as the raw API call, the form the Aiven documentation shows. scripts/50_path5_native_cdc.sh does the same
 # through the Aiven CLI (avn service integration-create calls this endpoint) and adds the checks.
-# LIMITED AVAILABILITY: your Aiven project needs CDC access (ask your account team).
+# LIMITED AVAILABILITY: Aiven enables native CDC per project after a conversation with an Aiven Solution Architect
+# (ask your Aiven account team or Aiven sales, https://aiven.io/contact, to set one up).
+# The destination database has to exist BEFORE this call (CREATE DATABASE beer_cdc): the integration does not create it and
+# reports running / OK even when it is missing.
 # Docs: https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc
 # Needs: both services in the same project, ClickHouse on a Startup plan or higher, a primary key on every table.
 # Placeholders: <AVN_PROJECT>, <API_TOKEN>; service and database names as in .env.example.

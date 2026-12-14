@@ -14,8 +14,9 @@ scripts/99_cleanup.sh          # drops the ClickHouse database again, keeps serv
 DROP_INTEGRATIONS=yes scripts/99_cleanup.sh   # only if you want to create the integrations live
 ```
 
-Native CDC is in limited availability: if the first command prints nothing, ask the Aiven account team for CDC access for the
-project in good time. Without it, `run_all.sh` skips path 5 with a notice and the finale of the demo is missing.
+Native CDC is in limited availability, and Aiven enables it per project after a conversation with an Aiven Solution Architect.
+If the first command prints nothing, ask the Aiven account team (or Aiven sales, https://aiven.io/contact) to set that
+conversation up in good time. Without CDC access, `run_all.sh` skips path 5 with a notice and the finale of the demo is missing.
 
 Open three things: a terminal in this repository, the Aiven Console (on the ClickHouse service: the Integrations page, the list
 of databases and tables, the query editor; on the PostgreSQL service: Integrations > Replications), and the slides. The console
@@ -45,6 +46,8 @@ and goes straight to the three changes.
 
 - A check fails after an integration was created: the object can take a moment to appear. Run the script again, it continues where it was.
 - Path 5 says the project does not offer the integration type: CDC access is missing. Show the slide and the console page instead.
+- Path 5 shows `running` / `OK` in the console and no table appears: check that the destination database exists in ClickHouse.
+  The integration does not create it and does not report it as an error (the script creates it first).
 - A change of path 5 does not arrive within two minutes: look at the table status in the Replications view (Streaming, Resyncing, Error).
 - The ClickHouse client cannot connect by hand: do not assume a port. The scripts read the native TLS port from the service
   (`avn service get beer-clickhouse --json`, component `clickhouse`). The query editor in the Aiven Console needs no port at all.

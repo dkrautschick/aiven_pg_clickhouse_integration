@@ -2,7 +2,8 @@
 # Path 5, the lazy way: native CDC. One integration (type postgresql_clickhouse_cdc) and Aiven replicates the table from the
 # PostgreSQL WAL into Aiven for ClickHouse: an initial copy first, then every INSERT, UPDATE and DELETE, written in batches
 # about every 10 seconds. No Kafka, no Debezium, no connector config and no SQL on the ClickHouse side.
-# LIMITED AVAILABILITY: the project needs CDC access from the Aiven account team.
+# LIMITED AVAILABILITY: Aiven enables native CDC per project after a conversation with an Aiven Solution Architect
+# (ask your Aiven account team or Aiven sales, https://aiven.io/contact, to set one up).
 #   NATIVE_CDC=auto (default)  run if the project offers the integration type, otherwise say so and skip
 #   NATIVE_CDC=yes             always try (the API has the last word)        NATIVE_CDC=no   skip
 # Docs: https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc
@@ -25,7 +26,8 @@ cdc_offered() {
 }
 if [[ "$NATIVE_CDC" == auto ]] && ! cdc_offered; then
   warn "Project '$AVN_PROJECT' does not offer the integration type $TYPE: native CDC is in limited availability."
-  warn "Ask your Aiven account team for CDC access, then run this script again (NATIVE_CDC=yes tries anyway). Skipping."
+  warn "Aiven enables it per project after a conversation with an Aiven Solution Architect: ask your Aiven account team or"
+  warn "Aiven sales (https://aiven.io/contact) to set one up, then run this script again (NATIVE_CDC=yes tries anyway). Skipping."
   exit 0
 fi
 aiven_connect
@@ -34,7 +36,9 @@ log "Path 5: all PostgreSQL has to bring is a primary key"
 check "primary key on ${PG_SCHEMA}.beer_sales" 1 "$(pgv "SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
   JOIN pg_namespace n ON n.oid = c.relnamespace WHERE i.indisprimary AND n.nspname = '$PG_SCHEMA' AND c.relname = 'beer_sales'")"
 
-log "Path 5: a destination database in ClickHouse (in the console you pick one from a list)"
+log "Path 5: a destination database in ClickHouse, BEFORE the integration (in the console you pick one from a list)"
+# The integration does not create the database. Without it the integration still reports running / OK, while ClickHouse logs
+# 'Database ... does not exist' every few seconds and PostgreSQL gets neither a slot nor a publication (seen on 14 Dec 2026).
 chq "CREATE DATABASE IF NOT EXISTS ${CDC_DB}"
 
 log "Path 5: the integration (console: PostgreSQL service > Integrations > Replicate to ClickHouse (CDC))"
