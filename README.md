@@ -23,7 +23,7 @@ least one Trappist.
 | 2. Federation **by hand** | plain SQL on Aiven for ClickHouse | the SQL, including host, port, a role of your own and its password | runs both services | `22_path2_manual_federation.sh` |
 | 3. Refreshable materialized view | a local, replicated copy fed from the integration database | `CREATE MATERIALIZED VIEW ... REFRESH EVERY ...` | replicates the copy across the nodes of the service | `30_path3_refreshable_mv.sh` |
 | 4. Kafka CDC | Aiven for Apache Kafka with Kafka Connect, Debezium connector, integration `clickhouse_kafka` | the connector config and one materialized view | runs Kafka, Kafka Connect and Debezium, creates the Kafka table in ClickHouse | `40_path4_kafka_cdc.sh` (opt-in) |
-| 5. **Native CDC**, the lazy way | integration `postgresql_clickhouse_cdc` (limited availability) | pick the tables: one `avn` command, one click or one API call | the initial copy, then every change from the WAL about 10 seconds later; a table and a view with the current state per source table | `50_path5_native_cdc.sh` |
+| 5. **Native CDC**, the lazy way | integration `postgresql_clickhouse_cdc` (limited availability: talk to an Aiven Solution Architect) | pick the tables: one `avn` command, one click or one API call | the initial copy, then every change from the WAL about 10 seconds later; a table and a view with the current state per source table | `50_path5_native_cdc.sh` |
 
 Around the paths: `01_provision.sh` (two services), `02_seed.sh` (table, read-only role, rows), `60_race.sh` (the same SELECTs
 against both services, in milliseconds), `99_cleanup.sh`.
@@ -62,9 +62,14 @@ SELECT country, round(sum(liters)) AS liters FROM beer_cdc.public_beer__sales__c
 What to know before you rely on it, all from the
 [documentation](https://aiven.io/docs/products/clickhouse/howto/replicate-postgresql-cdc):
 
-- **Limited availability.** The project needs CDC access from the Aiven account team. `avn service integration-types-list | grep cdc`
-  tells you whether it has. The script skips itself with a notice when it has not (`NATIVE_CDC=auto`, the default); `NATIVE_CDC=yes`
-  tries anyway, `NATIVE_CDC=no` skips.
+- **Limited availability, and a conversation first.** Aiven enables native CDC per project after a conversation with an Aiven
+  Solution Architect: ask your Aiven account team or [Aiven sales](https://aiven.io/contact) to set one up.
+  `avn service integration-types-list | grep cdc` tells you whether the project has it. The script skips itself with a notice
+  when it has not (`NATIVE_CDC=auto`, the default); `NATIVE_CDC=yes` tries anyway, `NATIVE_CDC=no` skips.
+- **Create the destination database first.** The integration does not create it, and it does not complain either: with a missing
+  database it reported `running` and `OK` while ClickHouse logged `Database ... does not exist` every few seconds and PostgreSQL
+  got neither a slot nor a publication (seen on 14 Dec 2026, see [Test status](#test-status-honestly)). The script creates the
+  database before the integration; in the console, create it on the ClickHouse service before you start the wizard.
 - Aiven for PostgreSQL to Aiven for ClickHouse in the same project, ClickHouse on a Startup plan or higher, a primary key on
   every table, 1 to 400 tables per integration, one CDC integration per pair of services.
 - Table names: `<schema>_<table>`, and every underscore inside a name is doubled (`public.beer_sales` becomes `public_beer__sales`).
@@ -111,7 +116,7 @@ for exploration and joins against small tables, rough at scale. Paths 3 and 5 ad
   [Connect to Aiven for ClickHouse with clickhouse-client](https://aiven.io/docs/products/clickhouse/howto/connect-with-clickhouse-cli).
   The scripts call whatever `CH_CLIENT` in `.env` says: `clickhouse client` (the default), `clickhouse-client`, or the container
   from the Aiven documentation, `CH_CLIENT="docker run -i --rm clickhouse/clickhouse-server clickhouse-client"`.
-- For path 5: CDC access for the project (limited availability, see above).
+- For path 5: CDC access for the project (limited availability: a conversation with an Aiven Solution Architect comes first, see above).
 - Optional: Terraform 1.3 or newer for [`terraform/`](terraform).
 
 For a first look without any client: the query editor in the Aiven Console (on the ClickHouse service) runs the statements of
@@ -230,10 +235,10 @@ documentation covers the console and the API, so the script creates it.
 
 ## Test status, honestly
 
-**Not yet run against Aiven.** The scripts were written from the Aiven documentation linked above, the help output of the Aiven
-CLI (aiven-client 4.19.0), the Terraform provider documentation (`aiven_service_integration`, `aiven_kafka_connector`) and the
-repository of the conference talk (see the last section), whose ClickHouse SQL for paths 1 to 3 and for the CDC transform of
-path 4 has run against a real ClickHouse.
+**Not yet run against Aiven as a whole.** The scripts were written from the Aiven documentation linked above, the help output
+of the Aiven CLI (aiven-client 4.19.0), the Terraform provider documentation (`aiven_service_integration`,
+`aiven_kafka_connector`) and the repository of the conference talk (see the last section), whose ClickHouse SQL for paths 1 to 3
+and for the CDC transform of path 4 has run against a real ClickHouse.
 
 What was run: `shellcheck` is clean, and `run_all.sh` passed with and without `WITH_KAFKA=yes`, with and without CDC access,
 as did `99_cleanup.sh` with every option, against a local PostgreSQL 16 with TLS and stand-ins for the Aiven CLI and the
@@ -241,11 +246,25 @@ ClickHouse client. That covers the argument handling, the JSON parsing, the SQL 
 the checks. It does not cover the ClickHouse SQL on Aiven, the timing of the integrations, the container form of `CH_CLIENT`, or
 the Terraform configuration (not run through `terraform validate`).
 
+What was checked against Aiven (14 Dec 2026, a project with CDC access, PostgreSQL 18.7 and ClickHouse 26.3, read-only
+through the Aiven API, on an existing native CDC integration that was not created by these scripts):
+
+- The project lists the integration type `postgresql_clickhouse_cdc` once CDC access is enabled, and did not before. That is
+  the test `50_path5_native_cdc.sh` uses to decide whether to run.
+- The stored configuration of the integration has the shape the script sends (`pipelines` with `source_database`,
+  `destination_database` and `tables`); Aiven adds a `pipeline_key` to it.
+- The destination database has to exist before the integration. With a missing database the integration reported `running`
+  and `OK`, ClickHouse logged `Database ... does not exist (UNKNOWN_DATABASE)` every 5 seconds, and PostgreSQL had neither a
+  replication slot nor a publication. So: do not trust the status alone, look for the table in ClickHouse.
+
+Not checked yet on Aiven: everything native CDC does after that (names of table and view, the extra columns, the engine, how
+long the initial copy and a change take, slot and publication on PostgreSQL), and paths 1 to 4.
+
 Most likely to need a second look on the first real run:
 
 - **Path 5, native CDC.** The documentation shows the console and the API; the script creates the integration with
-  `avn service integration-create`, which posts to the same endpoint. It creates the destination database first, because the
-  console asks you to select one. The names of the table, the view, the extra columns, the slot and the publication are taken
+  `avn service integration-create`, which posts to the same endpoint. It creates the destination database first, which is
+  required (see above). The names of the table, the view, the extra columns, the slot and the publication are taken
   from the documentation.
 - The syntax of the named collection in `ENGINE = PostgreSQL(...)` (`sql/22_...`).
 - A refreshable materialized view reading from the integration database (`sql/30_...`).
