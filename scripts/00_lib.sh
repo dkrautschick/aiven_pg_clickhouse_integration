@@ -85,9 +85,16 @@ aiven_connect() {
 }
 
 # integration_id <type> <source service>: id of that integration into the ClickHouse service, empty if there is none.
+# 'avn service integration-list' also lists every integration that COULD be created: those have enabled=false and the id
+# "(integration not enabled)". Only enabled ones exist.
 integration_id() {
   avn service integration-list "$AVN_CH_NAME" --json \
-    | jq -r --arg t "$1" --arg s "$2" '[.[] | select(.integration_type == $t and .source_service == $s) | .service_integration_id][0] // empty'
+    | jq -r --arg t "$1" --arg s "$2" '[.[] | select(.integration_type == $t and .source_service == $s and .enabled == true) | .service_integration_id][0] // empty'
+}
+# integrations_enabled: the integrations that exist on the ClickHouse service, one per line (without the possible ones).
+integrations_enabled() {
+  avn service integration-list "$AVN_CH_NAME" --json \
+    | jq -r '.[] | select(.enabled == true) | "  \(.integration_type)  \(.source_service // .source_endpoint_id) -> \(.dest_service // .dest_endpoint_id)  \(.service_integration_id)  \(if .active then "active" else "inactive" end)"'
 }
 # ensure_integration <type> <source service> [user-config-json]: create it unless it is already there (e.g. from Terraform).
 ensure_integration() {

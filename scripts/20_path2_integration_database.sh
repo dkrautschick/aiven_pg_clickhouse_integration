@@ -11,7 +11,7 @@ log "Path 2 on Aiven: the integration (one command, or one click in the console)
 ensure_integration clickhouse_postgresql "$AVN_PG_NAME" \
   "{\"databases\":[{\"database\":\"$PG_DB\",\"schema\":\"$PG_SCHEMA\"}]}"
 wait_for 180 "database $INTEGRATION_DB exists in ClickHouse" 'ch_db_exists "$INTEGRATION_DB"'
-avn service integration-list "$AVN_CH_NAME"
+integrations_enabled
 
 log "Path 2 on Aiven: every table of the schema, queryable like any table"
 chfile "$REPO/sql/20_ch_p2_integration_db.sql"
