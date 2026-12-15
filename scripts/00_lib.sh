@@ -99,7 +99,13 @@ integrations_enabled() {
 # ensure_integration <type> <source service> [user-config-json]: create it unless it is already there (e.g. from Terraform).
 ensure_integration() {
   local id; id="$(integration_id "$1" "$2")"
-  if [[ -n "$id" ]]; then ok "integration $1 ($2 -> $AVN_CH_NAME) already exists: $id"; return 0; fi
+  if [[ -n "$id" ]]; then
+    ok "integration $1 ($2 -> $AVN_CH_NAME) already exists: $id"
+    if [[ "$(avn service integration-list "$AVN_CH_NAME" --json | jq -r --arg id "$id" '[.[] | select(.service_integration_id == $id) | .active][0]')" == false ]]; then
+      warn "it is not active. If the next step waits in vain: DROP_INTEGRATIONS=yes scripts/99_cleanup.sh, then run this script again."
+    fi
+    return 0
+  fi
   if [[ -n "${3:-}" ]]; then
     demo_cmd avn service integration-create -t "$1" -s "$2" -d "$AVN_CH_NAME" --user-config-json "$3"
   else
