@@ -22,6 +22,7 @@ clickhouse client --host <HOST> --port <NATIVE_TLS_PORT> --user avnadmin --passw
 avn service integration-create -t clickhouse_postgresql -s beer-pg -d beer-clickhouse \
   --user-config-json '{"databases":[{"database":"defaultdb","schema":"public"}]}'
 avn service integration-list beer-clickhouse
+#   The list also shows every integration you could create, as "(integration not enabled)". ENABLED = true are the real ones.
 #   Dashes in the name need backticks:  SELECT count() FROM `service_beer-pg_defaultdb_public`.beer_sales;
 
 # --- path 2 with managed credentials: named collection service_beer-pg --------------------------
